@@ -22,14 +22,14 @@ def compute_indicators(df: pl.DataFrame) -> pl.DataFrame:
     """
     # ── Moving averages ────────────────────────────────────────────────────
     df = df.with_columns([
-        pl.col('Close').rolling_mean(window_size=20,  min_periods=1).alias('SMA20'),
-        pl.col('Close').rolling_mean(window_size=50,  min_periods=1).alias('SMA50'),
-        pl.col('Close').rolling_mean(window_size=100, min_periods=1).alias('SMA100'),
-        pl.col('Close').rolling_mean(window_size=150, min_periods=1).alias('SMA150'),
-        pl.col('Close').rolling_mean(window_size=200, min_periods=1).alias('SMA200'),
-        pl.col('Close').ewm_mean(span=12, min_periods=1).alias('EMA12'),
-        pl.col('Close').ewm_mean(span=20, min_periods=1).alias('EMA20'),
-        pl.col('Close').ewm_mean(span=26, min_periods=1).alias('EMA26'),
+        pl.col('Close').rolling_mean(window_size=20,  min_samples=1).alias('SMA20'),
+        pl.col('Close').rolling_mean(window_size=50,  min_samples=1).alias('SMA50'),
+        pl.col('Close').rolling_mean(window_size=100, min_samples=1).alias('SMA100'),
+        pl.col('Close').rolling_mean(window_size=150, min_samples=1).alias('SMA150'),
+        pl.col('Close').rolling_mean(window_size=200, min_samples=1).alias('SMA200'),
+        pl.col('Close').ewm_mean(span=12, min_samples=1).alias('EMA12'),
+        pl.col('Close').ewm_mean(span=20, min_samples=1).alias('EMA20'),
+        pl.col('Close').ewm_mean(span=26, min_samples=1).alias('EMA26'),
     ])
 
     # ── MACD (needs EMA12/26 first) ────────────────────────────────────────
@@ -37,7 +37,7 @@ def compute_indicators(df: pl.DataFrame) -> pl.DataFrame:
         (pl.col('EMA12') - pl.col('EMA26')).alias('MACD')
     )
     df = df.with_columns(
-        pl.col('MACD').ewm_mean(span=9, min_periods=1).alias('MACD_Signal')
+        pl.col('MACD').ewm_mean(span=9, min_samples=1).alias('MACD_Signal')
     )
     df = df.with_columns(
         (pl.col('MACD') - pl.col('MACD_Signal')).alias('MACD_Hist')
@@ -50,8 +50,8 @@ def compute_indicators(df: pl.DataFrame) -> pl.DataFrame:
         (-pl.col('_delta')).clip(lower_bound=0.0).alias('_loss'),
     ])
     df = df.with_columns([
-        pl.col('_gain').rolling_mean(window_size=14, min_periods=1).alias('_ag'),
-        pl.col('_loss').rolling_mean(window_size=14, min_periods=1).alias('_al'),
+        pl.col('_gain').rolling_mean(window_size=14, min_samples=1).alias('_ag'),
+        pl.col('_loss').rolling_mean(window_size=14, min_samples=1).alias('_al'),
     ])
     df = df.with_columns(
         (100.0 - 100.0 / (1.0 + pl.col('_ag') / (pl.col('_al') + 1e-10))).alias('RSI')
@@ -67,20 +67,20 @@ def compute_indicators(df: pl.DataFrame) -> pl.DataFrame:
         pl.max_horizontal(['_hl', '_hc', '_lc']).alias('_tr')
     )
     df = df.with_columns(
-        pl.col('_tr').rolling_mean(window_size=14, min_periods=1).alias('ATR')
+        pl.col('_tr').rolling_mean(window_size=14, min_samples=1).alias('ATR')
     )
 
     # ── Stochastic ─────────────────────────────────────────────────────────
     df = df.with_columns([
-        pl.col('Low').rolling_min(window_size=14,  min_periods=1).alias('_ll'),
-        pl.col('High').rolling_max(window_size=14, min_periods=1).alias('_hh'),
+        pl.col('Low').rolling_min(window_size=14,  min_samples=1).alias('_ll'),
+        pl.col('High').rolling_max(window_size=14, min_samples=1).alias('_hh'),
     ])
     df = df.with_columns(
         ((pl.col('Close') - pl.col('_ll')) /
          (pl.col('_hh') - pl.col('_ll') + 1e-10) * 100.0).alias('STOCH_%K')
     )
     df = df.with_columns(
-        pl.col('STOCH_%K').rolling_mean(window_size=3, min_periods=1).alias('STOCH_%D')
+        pl.col('STOCH_%K').rolling_mean(window_size=3, min_samples=1).alias('STOCH_%D')
     )
 
     # ── VWAP ───────────────────────────────────────────────────────────────

@@ -603,8 +603,8 @@ class Strategy:
 
         # Calculate %K (stochastic)
         df = df.with_columns(
-            df['Low'].rolling_min(window_size=k_window, min_periods=1).cast(pl.Float32).alias('Lowest_Low'),
-            df['High'].rolling_max(window_size=k_window, min_periods=1).cast(pl.Float32).alias('Highest_High'))
+            df['Low'].rolling_min(window_size=k_window, min_samples=1).cast(pl.Float32).alias('Lowest_Low'),
+            df['High'].rolling_max(window_size=k_window, min_samples=1).cast(pl.Float32).alias('Highest_High'))
         
         df = df.with_columns((
             df['Highest_High'] - df['Lowest_Low']).cast(pl.Float32).alias('Denominator'))
@@ -620,7 +620,7 @@ class Strategy:
         df = df.with_columns((((df['Close'] - df['Lowest_Low'])/ df['Denominator']) * 100).cast(pl.Float32).fill_nan(0).alias('%K'))
 
         # Calculate %D (signal line)
-        df = df.with_columns(df['%K'].rolling_mean(window_size=d_window, min_periods=1).cast(pl.Float32).alias('%D'))
+        df = df.with_columns(df['%K'].rolling_mean(window_size=d_window, min_samples=1).cast(pl.Float32).alias('%D'))
 
         # Generate buy and sell signals
         buy_signals = (df['%K'] < oversold) & (df['%K'].shift(1) >= oversold)
