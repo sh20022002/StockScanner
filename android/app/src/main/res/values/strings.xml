@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmarTraid</string>
+    <string name="setup_title">SmarTraid</string>
+    <string name="setup_subtitle">Monitor Station</string>
+    <string name="setup_hint_url">http://192.168.1.50:8000</string>
+    <string name="setup_helper">Run \'python server/run.py --host 0.0.0.0\' on your PC, or point this at your deployed server.</string>
+    <string name="setup_save">Save &amp; Connect</string>
+    <string name="setup_error_invalid_url">Enter a valid http:// or https:// server address.</string>
+    <string name="menu_change_server">Change server</string>
+    <string name="error_title">Could not load the server</string>
+    <string name="error_change_server">Change server</string>
+    <string name="error_retry">Retry</string>
+    <string name="auth_title">Server sign-in required</string>
+    <string name="auth_username">Username</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_ok">Sign in</string>
+    <string name="auth_cancel">Cancel</string>
+</resources>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive icon foreground: the three-candlestick brand mark, scaled and
+  centered so all ink stays within the 66dp safe zone of the 108dp viewport
+  (max radius from center used here is ~23dp, well inside the 33dp limit).
+  The dark background + gradient ring from the web brand mark are
+  intentionally left out here; the background layer (mipmap-anydpi-v26)
+  supplies the solid dark fill, and legacy/round PNGs (make_icons.py) carry
+  the full ring+square mark for pre-API26 launchers.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Candle 1 (green) -->
+    <path
+        android:pathData="M38.6,36.4 L38.6,71.6"
+        android:strokeColor="#00d97e"
+        android:strokeWidth="2.86"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M33.1,45.2 h11 v17.6 h-11 Z"
+        android:fillColor="#00d97e" />
+
+    <!-- Candle 2 (red) -->
+    <path
+        android:pathData="M54,29.8 L54,78.2"
+        android:strokeColor="#ff4d6a"
+        android:strokeWidth="2.86"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M48.5,38.6 h11 v30.8 h-11 Z"
+        android:fillColor="#ff4d6a" />
+
+    <!-- Candle 3 (green) -->
+    <path
+        android:pathData="M69.4,38.6 L69.4,65"
+        android:strokeColor="#00d97e"
+        android:strokeWidth="2.86"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M63.9,47.4 h11 v13.2 h-11 Z"
+        android:fillColor="#00d97e" />
+
+</vector>
