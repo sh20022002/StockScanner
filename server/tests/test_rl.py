@@ -106,6 +106,18 @@ class TestFeatures:
         assert raw['valid_from'] <= 5
 
 
+    def test_model_inputs_keep_the_averages_the_checkpoint_was_trained_on(self):
+        # compute_indicators leaves SMA50/SMA150 empty during warm-up. The saved
+        # model was trained on partial averages there, which also feed the 'ma'
+        # rule flags, so its inputs must not change with it.
+        df = make_indicator_df(n=300, trend='down')
+        partial = df.with_columns([
+            pl.col('Close').rolling_mean(window_size=w, min_periods=1).alias(f'SMA{w}')
+            for w in (50, 150)])
+        np.testing.assert_array_equal(build_raw_features(df)['features'],
+                                      build_raw_features(partial)['features'])
+
+
 class TestNormalizer:
     def test_fit_transform_is_standardised(self):
         rng = np.random.default_rng(0)

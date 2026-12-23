@@ -36,6 +36,9 @@ html, body {
   overflow-x: hidden;
 }
 
+/* A `display` set on a class would otherwise beat the hidden attribute. */
+[hidden] { display: none !important; }
+
 /* ── Topbar ─────────────────────────────────────────────────────────── */
 
 .topbar {

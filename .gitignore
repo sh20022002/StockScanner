@@ -17,6 +17,7 @@ data/
 APPL1m.csv
 all_requirements.txt
 server/signals_log.json
+server/decisions.jsonl
 
 # RL checkpoints and training runs — large, reproducible from server/rl/train.py
 server/rl/runs/

@@ -4,6 +4,7 @@ Run with: pytest server/tests -v
 """
 import os
 import sys
+import threading
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -595,6 +596,15 @@ class TestComputeIndicators:
             assert col in out.columns
             assert out[col].null_count() == 0, f'{col} has nulls'
 
+    @pytest.mark.parametrize('window', [50, 100, 150, 200])
+    def test_long_averages_are_empty_until_their_window_is_full(self, df_up, window):
+        out = scraping.compute_indicators(df_up.select(
+            ['Datetime', 'Open', 'High', 'Low', 'Close', 'Volume']))
+        sma = out[f'SMA{window}']
+        assert sma[:window - 1].null_count() == window - 1
+        assert sma[window - 1] == pytest.approx(out['Close'][:window].mean())
+        assert sma[window - 1:].null_count() == 0
+
     def test_temp_columns_dropped(self, df_up):
         out = scraping.compute_indicators(df_up.select(
             ['Datetime', 'Open', 'High', 'Low', 'Close', 'Volume']))
@@ -1112,6 +1122,38 @@ class TestEvaluateStrategies:
         assert results
 
 
+class TestEquitySeries:
+    @pytest.mark.parametrize('trend', ['up', 'down', 'flat'])
+    def test_series_end_at_the_reported_results(self, trend):
+        df = make_df(300, trend)
+        st = strategy.Strategy('TEST')
+        for name, sig in st.detect_signals(df).items():
+            _, m = st.backtest_strategy(df, sig, record_equity=True)
+            assert len(m['equity']) == len(m['benchmark_equity']) == len(df), name
+            assert m['equity'][0] == m['benchmark_equity'][0] == 100.0
+            assert m['equity'][-1] == pytest.approx(100 + m['roi'], abs=0.01), name
+            assert m['benchmark_equity'][-1] == pytest.approx(
+                100 + m['benchmark_roi'], abs=0.01)
+
+    def test_a_trade_does_not_move_equity_before_it_is_filled(self):
+        df = make_df(60, 'up')
+        buy = [False] * 60
+        buy[10] = True
+        sig = generate_signal([False] * 60, buy, df['Datetime'].to_list())
+        _, m = strategy.Strategy('TEST').backtest_strategy(df, sig, record_equity=True)
+        assert m['equity'][:11] == [100.0] * 11
+        assert m['equity'][11] != 100.0
+
+    def test_off_by_default_and_changes_nothing_else(self, df_up):
+        st = strategy.Strategy('TEST')
+        sig = st.detect_signals(df_up)['macd']
+        plain = st.backtest_strategy(df_up, sig)
+        pnl, m = st.backtest_strategy(df_up, sig, record_equity=True)
+        assert 'equity' not in plain[1]
+        assert plain == (pnl, {k: v for k, v in m.items()
+                               if k not in ('equity', 'benchmark_equity')})
+
+
 # ---------------------------------------------------------------------------
 # what_is_signal tests
 # ---------------------------------------------------------------------------
@@ -1338,6 +1380,43 @@ class TestScanner:
                     'win_rate', 'trades', 'strategy', 'timeframe', 'horizon'):
             assert key in out
 
+    @staticmethod
+    def _voter(name, buy, sell, roi, trades):
+        n = 300
+        return {
+            'strategy_func': name,
+            'risk_metrics': {'roi': roi, 'benchmark_roi': 5.0, 'excess_roi': roi - 5.0,
+                             'win_rate': 50.0, 'trades': trades},
+            'signals': pl.DataFrame({
+                'Buy_Signal':  [False] * (n - 1) + [buy],
+                'Sell_Signal': [False] * (n - 1) + [sell]}),
+        }
+
+    def test_vote_decided_signal_is_not_credited_to_the_silent_strategy(self, df_up):
+        results = [self._voter('quiet', False, False, 99.0, 40),
+                   self._voter('a', True, False, 10.0, 4),
+                   self._voter('b', True, False, 20.0, 8),
+                   self._voter('c', True, False, 30.0, 6),
+                   self._voter('d', False, True, -50.0, 2)]
+        with patch.object(strategy.Strategy, 'evaluate_strategies',
+                          return_value=('quiet', results)):
+            out = scanner.analyse_symbol('AAPL', df_up)
+        assert out['direction'] == 'BUY'
+        assert out['strategy'] == 'combined'
+        # Averages of a, b and c -- not quiet's own numbers, nor d's.
+        assert out['roi'] == 20.0
+        assert out['excess_roi'] == 15.0
+        assert out['benchmark_roi'] == 5.0
+        assert out['trades'] == 6
+
+    def test_selected_strategy_that_fired_keeps_its_own_name_and_results(self, df_up):
+        results = [self._voter('best', True, False, 12.0, 4),
+                   self._voter('a', False, True, 1.0, 3)]
+        with patch.object(strategy.Strategy, 'evaluate_strategies',
+                          return_value=('best', results)):
+            out = scanner.analyse_symbol('AAPL', df_up)
+        assert (out['strategy'], out['roi'], out['trades']) == ('best', 12.0, 4)
+
     def test_analyse_symbol_horizon_matches_timeframe_used(self, df_up):
         with patch.object(strategy, 'what_is_signal', return_value=True):
             daily = scanner.analyse_symbol('AAPL', df_up, timeframe='1d')
@@ -1393,6 +1472,30 @@ class TestScanner:
             found = scanner.scan(['A', 'B'], stock_data={'A': df_up, 'B': df_up},
                                  use_processes=False, on_result=_boom)
         assert len(found) == 2   # the scan itself still completed and returned both
+
+    def test_stop_event_ends_the_download_between_chunks(self):
+        stop = threading.Event()
+
+        def fake_download(*args, **kwargs):
+            stop.set()
+            return pd.DataFrame()
+
+        with patch.object(scraping.yf, 'download', side_effect=fake_download) as mock_dl:
+            scraping.batch_download(['A', 'B', 'C'], chunk_size=1, quiet=True, stop_event=stop)
+        assert mock_dl.call_count == 1
+
+    def test_scan_stopped_during_download_analyses_nothing(self, df_up):
+        stop = threading.Event()
+
+        def fake_batch(*args, **kwargs):
+            assert kwargs['stop_event'] is stop
+            stop.set()
+            return {'A': df_up, 'B': df_up}
+
+        with patch.object(scraping, 'batch_download', side_effect=fake_batch), \
+             patch.object(scanner, 'ProcessPoolExecutor') as mock_pool:
+            assert scanner.scan(['A', 'B'], stop_event=stop, max_workers=2) == []
+        mock_pool.assert_not_called()
 
     def test_intraday_gate(self):
         with patch.object(scraping, 'is_nyse_open', return_value=False):

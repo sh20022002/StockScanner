@@ -100,6 +100,10 @@ def analyse_symbol(symbol: str, df: pl.DataFrame,
 
     The reported ROI figures are OUT-OF-SAMPLE — measured on the held-out slice,
     not the slice the winning strategy was chosen on.
+
+    When the selected strategy was silent and a vote decided, the signal is named
+    'combined' and its figures are averages over the strategies that voted for
+    the winning side. That describes the voters; it is not a backtest of the vote.
     """
     try:
         stock = strategy.Strategy(symbol=symbol)
@@ -113,21 +117,31 @@ def analyse_symbol(symbol: str, df: pl.DataFrame,
         if verdict is None:
             return None
 
-        def _mean(key):
-            vals = [r['risk_metrics'][key] for r in backtest_res
+        def _mean(key, rows=backtest_res):
+            vals = [r['risk_metrics'][key] for r in rows
                     if r.get('risk_metrics') and r['risk_metrics'].get(key) is not None]
             vals = [v for v in vals if v == v]        # drop any NaN
             return round(sum(vals) / len(vals), 2) if vals else 0.0
 
-        chosen = next((r for r in backtest_res if r['strategy_func'] == best), None)
-        metrics = (chosen or backtest_res[0])['risk_metrics']
+        votes = strategy.strategy_votes(backtest_res, lookback)
+        if votes.get(best) is not None:
+            name = best
+            metrics = next(r['risk_metrics'] for r in backtest_res
+                           if r['strategy_func'] == best)
+        else:
+            name = 'combined'
+            agreeing = [r for r in backtest_res
+                        if votes.get(r['strategy_func']) is verdict]
+            metrics = {k: _mean(k, agreeing) for k in
+                       ('roi', 'benchmark_roi', 'excess_roi', 'win_rate', 'trades')}
+            metrics['trades'] = round(metrics['trades'])
 
         return {
             'time':          str(df['Datetime'][-1]),
             'symbol':        symbol,
             'direction':     'BUY' if verdict else 'SELL',
             'price':         round(float(df['Close'][-1]), 2),
-            'strategy':      best or 'combined',
+            'strategy':      name,
             'timeframe':     timeframe,
             'horizon':       investment_horizon(timeframe),
             'roi':           metrics.get('roi', 0.0),
@@ -193,18 +207,18 @@ def scan(symbols: list[str],
     if stock_data is None:
         stock_data = scraping.batch_download(
             symbols, period=period, interval=timeframe,
-            chunk_size=BATCH_SIZE, quiet=quiet)
+            chunk_size=BATCH_SIZE, quiet=quiet, stop_event=stop_event)
 
-    if not stock_data:
+    def _cancelled() -> bool:
+        return stop_event is not None and stop_event.is_set()
+
+    if not stock_data or _cancelled():
         return ([], {}) if return_data else []
 
     items = list(stock_data.items())
     items_by_symbol = dict(items)
     workers = max_workers or default_workers()
     signals: list[dict] = []
-
-    def _cancelled() -> bool:
-        return stop_event is not None and stop_event.is_set()
 
     def _finish():
         return (signals, stock_data) if return_data else signals

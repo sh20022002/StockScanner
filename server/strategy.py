@@ -176,7 +176,8 @@ class Strategy:
                           stop_profit_percent: float | None = None,
                           leverage: float = 1.0,
                           trailing_stop: bool = True,
-                          position_fraction: float = 1.0) -> tuple:
+                          position_fraction: float = 1.0,
+                          record_equity: bool = False) -> tuple:
         """
         Backtest one signal series. Returns (pnl, metrics).
 
@@ -196,6 +197,9 @@ class Strategy:
             win_rate, trades, roi, max_drawdown, time_frame_days,
             benchmark_roi (buy-and-hold over the same window) and excess_roi.
             A strategy that does not beat benchmark_roi is not worth running.
+
+        With record_equity, metrics also carries 'equity' and 'benchmark_equity':
+        one value per bar, starting at 100 and ending at the reported results.
         """
         close  = df['Close'].to_numpy().astype(float)
         open_  = df['Open'].to_numpy().astype(float)
@@ -227,10 +231,16 @@ class Strategy:
             # Short: margin held aside plus mark-to-market gain on the borrowed shares.
             return cash + trade_cash + abs(pos) * (entry - price)
 
+        curve = []
+
         # Stop one bar early: bar i's signal needs bar i+1 to fill against.
         for i in range(n - 1):
             p    = close[i]
             fill = open_[i + 1]
+            if record_equity:
+                # Before bar i's own signal is acted on, which fills at i+1.
+                curve.append(equity(p) if np.isfinite(p) else
+                             (curve[-1] if curve else starting))
             if not (np.isfinite(p) and np.isfinite(fill)) or fill <= 0:
                 continue
 
@@ -323,6 +333,18 @@ class Strategy:
         except Exception:
             days = n
 
+        series = {}
+        if record_equity:
+            series['equity'] = [v / starting * 100 for v in curve + [cash]]
+            bench, held = [], 100.0
+            for p in close:
+                if np.isfinite(p) and len(finite) >= 2 and finite[0] > 0:
+                    held = p / (finite[0] * (1 + cost)) * 100
+                bench.append(held)
+            bench[0]  = 100.0
+            bench[-1] = 100 + bh_roi
+            series['benchmark_equity'] = bench
+
         return cash - starting, {
             'win_rate':        round(win_rate, 2),
             'trades':          trades,
@@ -331,6 +353,7 @@ class Strategy:
             'max_drawdown':    round(max_dd * 100, 2),
             'benchmark_roi':   round(bh_roi, 2),
             'excess_roi':      round(roi - bh_roi, 2),
+            **series,
         }
 
     # -----------------------------------------------------------------------
@@ -845,6 +868,21 @@ def _empty_signals(df: pl.DataFrame) -> pl.DataFrame:
     })
 
 
+def strategy_votes(backtest_res, n) -> dict:
+    """{strategy name: True (buy), False (sell) or None (no clean signal)}
+    over the last n bars."""
+    votes: dict = {}
+    for res in backtest_res:
+        sig = res.get('signals')
+        if sig is None or 'Buy_Signal' not in sig.columns or 'Sell_Signal' not in sig.columns:
+            continue
+        fired_buy  = bool(sig['Buy_Signal'][-n:].any())
+        fired_sell = bool(sig['Sell_Signal'][-n:].any())
+        # Silent, or contradicting itself — no clean vote either way.
+        votes[res.get('strategy_func')] = None if fired_buy == fired_sell else fired_buy
+    return votes
+
+
 def what_is_signal(best, backtest_res, n, min_margin: int = 2):
     """
     Reduce the strategy set to one verdict: True = buy, False = sell, None = none.
@@ -882,17 +920,7 @@ def what_is_signal(best, backtest_res, n, min_margin: int = 2):
     if not backtest_res or n < 1:
         return None
 
-    votes: dict = {}
-    for res in backtest_res:
-        sig = res.get('signals')
-        if sig is None or 'Buy_Signal' not in sig.columns or 'Sell_Signal' not in sig.columns:
-            continue
-        name = res.get('strategy_func')
-        fired_buy  = bool(sig['Buy_Signal'][-n:].any())
-        fired_sell = bool(sig['Sell_Signal'][-n:].any())
-        # Silent, or contradicting itself — no clean vote either way.
-        votes[name] = None if fired_buy == fired_sell else fired_buy
-
+    votes = strategy_votes(backtest_res, n)
     if not votes:
         return None
 

@@ -98,12 +98,15 @@ def compute_indicators(df: pl.DataFrame) -> pl.DataFrame:
     No pandas_ta, no extra conversions — runs in one pass per group.
     """
     # ── Moving averages ────────────────────────────────────────────────────
+    # SMA50 and longer stay null until a full window exists: an "SMA200" over 60
+    # bars is a different number. rl/features.py restores the partial averages
+    # for the model, which was trained on them.
     df = df.with_columns([
         pl.col('Close').rolling_mean(window_size=20,  min_periods=1).alias('SMA20'),
-        pl.col('Close').rolling_mean(window_size=50,  min_periods=1).alias('SMA50'),
-        pl.col('Close').rolling_mean(window_size=100, min_periods=1).alias('SMA100'),
-        pl.col('Close').rolling_mean(window_size=150, min_periods=1).alias('SMA150'),
-        pl.col('Close').rolling_mean(window_size=200, min_periods=1).alias('SMA200'),
+        pl.col('Close').rolling_mean(window_size=50).alias('SMA50'),
+        pl.col('Close').rolling_mean(window_size=100).alias('SMA100'),
+        pl.col('Close').rolling_mean(window_size=150).alias('SMA150'),
+        pl.col('Close').rolling_mean(window_size=200).alias('SMA200'),
         pl.col('Close').ewm_mean(span=12, min_periods=1).alias('EMA12'),
         pl.col('Close').ewm_mean(span=20, min_periods=1).alias('EMA20'),
         pl.col('Close').ewm_mean(span=26, min_periods=1).alias('EMA26'),
@@ -220,6 +223,7 @@ def batch_download(
     interval: str = '1d',
     chunk_size: int = 200,
     quiet: bool = False,
+    stop_event=None,
 ) -> dict:
     """
     Download OHLCV data for all symbols in batches using yf.download().
@@ -227,11 +231,15 @@ def batch_download(
     the symbol as it was passed in (not the Yahoo-normalised form).
 
     Replaces 500 individual HTTP calls with ~3 batch calls.
+
+    stop_event: optional threading.Event, checked between chunks.
     """
     result: dict = {}
     n_chunks = -(-len(symbols) // chunk_size)
 
     for i in range(0, len(symbols), chunk_size):
+        if stop_event is not None and stop_event.is_set():
+            break
         chunk = symbols[i : i + chunk_size]
         # Yahoo ticker -> the symbol the caller asked for (BRK-B -> BRK.B).
         wanted = {yahoo_symbol(s): s for s in chunk}

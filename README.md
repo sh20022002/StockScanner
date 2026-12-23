@@ -335,11 +335,52 @@ matters more than any one of them:
 - **A strategy with negative Excess lost to doing nothing.** Most of them do, most
   of the time. That is the honest result, not a bug.
 
+- A signal whose strategy is **`combined`** was decided by a vote, because the
+  selected strategy was silent. Its figures are averages of the strategies that
+  agreed, not a backtest of the vote.
+
 The backtest charges commission and slippage on both sides of every trade (5 bps
 each by default) and fills a signal at the **next bar's open**, not the close it
 was computed from. Stops are checked against the close and filled at the next
 open, so intrabar gaps through a stop are not modelled — real stop fills can be
 worse than reported.
+
+## Use it from Claude (MCP server)
+
+`server/mcp_server.py` lets Claude analyse stocks, draw charts and record its
+verdicts so they can be checked later. It runs on your PC, needs no API key and
+works with the dashboard closed. It cannot place trades or start scans.
+
+**Claude Code** (use full paths):
+
+```
+claude mcp add smartraid --scope user -- python C:\path\to\SP500_scanner\server\mcp_server.py
+```
+
+**Claude Desktop**: Settings > Developer > Edit Config, add this, then restart it:
+
+```json
+{
+  "mcpServers": {
+    "smartraid": {
+      "command": "C:\\path\\to\\python.exe",
+      "args": ["C:\\path\\to\\SP500_scanner\\server\\mcp_server.py"]
+    }
+  }
+}
+```
+
+Then ask, for example, "Analyse AAPL and show me the price chart", "Compare MSFT,
+NVDA and KO", or "Log that as a BUY for 30 days".
+
+| Tool | What it does |
+|---|---|
+| `analyze_symbol`, `compare_symbols` | Verdict, votes, results on unseen data, warnings |
+| `plot_chart` | `price`, `equity` (strategy against buy-and-hold) or `track_record` |
+| `get_news`, `get_signals` | Headlines; signals the dashboard recorded |
+| `log_decision`, `review_decisions` | Save a verdict; score past ones against SPY |
+
+Decisions are stored in `server/decisions.jsonl`, which git ignores.
 
 ## The RL agent (`server/rl/`)
 
@@ -461,6 +502,9 @@ be a mistake the naming is trying to prevent.
 | [server/strategy.py](server/strategy.py) | The 12 strategies, backtest, selection, final verdict |
 | [server/scanner.py](server/scanner.py) | Scan pipeline shared by the CLI and the monitor station |
 | [server/signal_log.py](server/signal_log.py) | Persisted signal history (atomic writes, dedupe) |
+| [server/mcp_server.py](server/mcp_server.py) | MCP server: the tools Claude can call |
+| [server/analysis.py](server/analysis.py), [charts.py](server/charts.py) | Per-symbol analysis and PNG charts for the MCP server |
+| [server/performance.py](server/performance.py), [decisions.py](server/decisions.py) | Scoring of past calls against SPY; Claude's decision log |
 | [server/main.py](server/main.py) | Terminal scanner CLI |
 | [server/run.py](server/run.py) | Monitor station launcher |
 | [server/web/app.py](server/web/app.py) | FastAPI app: REST + SSE, background scanner task |

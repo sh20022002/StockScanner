@@ -7,11 +7,16 @@ than pulling in a new dependency for one feature's worth of endpoint tests.
 
 Run with: pytest server/tests -v
 """
+import asyncio
 import base64
 import os
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi import HTTPException
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -118,10 +123,21 @@ class TestSectorSummary:
         by_sector = {r['sector']: r for r in rows}
         assert by_sector['Technology']['beat_bench'] == 1
 
-    def test_missing_excess_roi_treated_as_zero(self):
+    def test_untested_signals_are_left_out_of_the_average(self):
+        signals = [
+            self._sig('AAPL', 'BUY', excess_roi=4.0),
+            self._sig('MSFT', 'BUY', excess_roi=None),   # long_term_value shape
+        ]
+        rows = sector_summary(signals, self.SECTOR_MAP, '2026-08-05')
+        assert rows[0]['total'] == 2
+        assert rows[0]['tested'] == 1
+        assert rows[0]['avg_excess'] == 4.0
+
+    def test_sector_with_nothing_tested_has_no_average(self):
         signals = [{'symbol': 'AAPL', 'direction': 'BUY', 'time': '2026-08-05 00:00:00'}]
         rows = sector_summary(signals, self.SECTOR_MAP, '2026-08-05')
-        assert rows[0]['avg_excess'] == 0.0
+        assert rows[0]['tested'] == 0
+        assert rows[0]['avg_excess'] is None
 
     def test_sorted_by_total_descending(self):
         signals = [
@@ -165,20 +181,31 @@ class TestGetSignalsSummary:
         with patch.object(signal_log, 'load_signals', return_value=signals):
             result = get_signals_summary()
         assert result['total'] == 2
-        assert result['avg_excess'] == 2.0   # None treated as 0, not skipped
-        assert result['excess_hist'] == [4.0, 0]
+        # Never backtested, so it must not drag the average towards 0.
+        assert result['tested'] == 1
+        assert result['avg_excess'] == 4.0
+        assert result['excess_hist'] == [4.0]
 
-    def test_all_none_excess_roi_averages_to_zero(self):
+    def test_all_none_excess_roi_has_no_average(self):
         signals = [self._sig('AAPL', excess_roi=None), self._sig('MU', excess_roi=None)]
         with patch.object(signal_log, 'load_signals', return_value=signals):
             result = get_signals_summary()
-        assert result['avg_excess'] == 0.0
+        assert result['tested'] == 0
+        assert result['avg_excess'] is None
 
     def test_empty_signals_returns_zeroed_summary(self):
         with patch.object(signal_log, 'load_signals', return_value=[]):
             result = get_signals_summary()
-        assert result == {'total': 0, 'buys': 0, 'sells': 0, 'beat_bench': 0,
-                          'avg_excess': 0, 'excess_hist': []}
+        assert result == {'total': 0, 'buys': 0, 'sells': 0, 'tested': 0,
+                          'beat_bench': 0, 'avg_excess': None, 'excess_hist': []}
+
+
+class TestHiddenElements:
+    # Real incident: `.scanning-banner { display: flex }` beat the browser's
+    # own [hidden] rule, so "Scanning now" stayed up after every scan.
+    def test_stylesheet_lets_the_hidden_attribute_win(self):
+        css = (webapp.STATIC_DIR / 'css' / 'styles.css').read_text(encoding='utf-8')
+        assert '[hidden] { display: none !important; }' in css
 
 
 class TestMostRecentSignalDay:
@@ -462,3 +489,134 @@ class TestRunScanCycle:
 
         assert technical_count == 1
         assert pushed == [technical]
+
+
+class TestScanOverlap:
+    """
+    Stop can't kill the worker thread a scan runs on, so a stop/start used to
+    leave the old scan running next to the new one, reading its settings.
+    """
+    def setup_method(self):
+        self._saved = dict(vars(webapp.state))
+        webapp.state.symbols = ['OLD']
+        webapp.state.timeframe = '1wk'
+
+    def teardown_method(self):
+        vars(webapp.state).clear()
+        vars(webapp.state).update(self._saved)
+
+    def test_stopped_cycle_skips_the_long_term_screen(self):
+        stop = threading.Event()
+
+        def fake_scan(symbols, **kwargs):
+            assert kwargs['stop_event'] is stop
+            stop.set()
+            return [], {}
+
+        with patch.object(webapp, 'rl_live', None), \
+             patch.object(webapp.scanner, 'scan', side_effect=fake_scan), \
+             patch.object(webapp.long_term_screen, 'screen') as mock_screen:
+            webapp._run_scan_cycle(lambda e: None, stop)
+        mock_screen.assert_not_called()
+
+    def test_cycle_keeps_the_settings_it_started_with(self):
+        captured = {}
+
+        def fake_scan(symbols, **kwargs):
+            webapp.state.symbols = ['NEW']
+            webapp.state.timeframe = '1d'
+            return [], {'OLD': 'weekly-df'}
+
+        def fake_screen(symbols, **kwargs):
+            captured.update(kwargs, symbols=symbols)
+            return []
+
+        with patch.object(webapp, 'rl_live', None), \
+             patch.object(webapp.scanner, 'scan', side_effect=fake_scan), \
+             patch.object(webapp.long_term_screen, 'screen', side_effect=fake_screen):
+            webapp._run_scan_cycle(lambda e: None)
+        assert captured['symbols'] == ['OLD']
+        assert captured['stock_data'] is None   # weekly frames must not be reused
+
+    def test_second_cycle_waits_for_the_first(self):
+        first_started, release = threading.Event(), threading.Event()
+        calls = []
+
+        def fake_scan(symbols, **kwargs):
+            calls.append(symbols)
+            if len(calls) == 1:
+                first_started.set()
+                release.wait(5)
+            return [], {}
+
+        with patch.object(webapp, 'rl_live', None), \
+             patch.object(webapp.scanner, 'scan', side_effect=fake_scan), \
+             patch.object(webapp.long_term_screen, 'screen', return_value=[]):
+            first = threading.Thread(target=webapp._run_scan_cycle, args=(lambda e: None,))
+            second = threading.Thread(target=webapp._run_scan_cycle, args=(lambda e: None,))
+            first.start()
+            assert first_started.wait(5)
+            second.start()
+            second.join(0.2)
+            overlapped = len(calls) > 1
+            release.set()
+            first.join(5)
+            second.join(5)
+        assert not overlapped
+        assert len(calls) == 2
+
+    def test_stop_signals_the_running_scan(self):
+        stop = webapp.state.stop_event = threading.Event()
+        asyncio.run(webapp.stop_scanner())
+        assert stop.is_set()
+
+    def test_simultaneous_starts_launch_one_loop(self):
+        launched = []
+
+        async def fake_loop(*args):
+            launched.append(args)
+
+        async def start_twice():
+            return await asyncio.gather(webapp.start_scanner({}), webapp.start_scanner({}),
+                                        return_exceptions=True)
+
+        with patch.object(webapp.scraping, 'get_us_equities', return_value=[{'symbol': 'A'}]), \
+             patch.object(webapp, '_scanner_loop', fake_loop):
+            results = asyncio.run(start_twice())
+        assert [getattr(r, 'status_code', None) for r in results].count(409) == 1
+
+    def test_failed_start_does_not_block_the_next_one(self):
+        async def fake_loop(*args):
+            pass
+
+        with patch.object(webapp, '_scanner_loop', fake_loop):
+            with patch.object(webapp.scraping, 'get_us_equities', side_effect=RuntimeError('down')):
+                with pytest.raises(HTTPException) as exc:
+                    asyncio.run(webapp.start_scanner({}))
+            assert exc.value.status_code == 502
+            with patch.object(webapp.scraping, 'get_us_equities', return_value=[{'symbol': 'A'}]):
+                assert asyncio.run(webapp.start_scanner({}))['running'] is True
+
+
+class TestMobilePage:
+    """
+    GET /m — the phone-first page served to the Android WebView (see
+    server/web/static/mobile.html/.css/.js). Same-origin, so
+    BasicAuthMiddleware already gates it whenever SMARTRAID_USER/PASSWORD are
+    set — that's covered generically by TestVerifyBasicAuth above, since the
+    middleware reads no route-specific state (any path is gated the same
+    way). A route-level "does /m actually return 401 over HTTP" test would
+    need FastAPI's TestClient, which needs the httpx package this
+    environment doesn't have installed (see this file's module docstring) —
+    verified instead by starting the real server and curling /m with
+    SMARTRAID_USER/PASSWORD set.
+    """
+    def test_mobile_route_returns_the_mobile_html_file(self):
+        response = webapp.mobile()
+        assert response.status_code == 200
+        assert str(response.path) == str(webapp.STATIC_DIR / 'mobile.html')
+
+    def test_mobile_html_file_exists_and_contains_known_marker(self):
+        content = (webapp.STATIC_DIR / 'mobile.html').read_text(encoding='utf-8')
+        assert 'id="mobile-app"' in content
+        assert 'SmarTraid' in content

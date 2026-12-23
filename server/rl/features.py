@@ -138,6 +138,14 @@ def build_raw_features(df: pl.DataFrame, include_rule_signals: bool = True) -> d
             'valid_from': int  — first row with a complete feature vector,
         }
     """
+    # compute_indicators leaves long averages null during warm-up; the saved model
+    # was trained on partial averages there. Filled before both steps below, since
+    # the 'ma' rule flags read SMA150 too.
+    df = df.with_columns([
+        pl.col(f'SMA{w}').fill_null(
+            pl.col('Close').rolling_mean(window_size=w, min_periods=1))
+        for w in (50, 150)
+    ])
     df = derive_base_features(df)
     names = list(BASE_FEATURE_COLUMNS)
     cols = [df[c].to_numpy().astype(np.float32) for c in BASE_FEATURE_COLUMNS]

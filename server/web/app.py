@@ -16,6 +16,7 @@ import math
 import os
 import statistics
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -95,6 +96,8 @@ class ScannerState:
     """
     def __init__(self):
         self.running       = False
+        self.starting      = False    # a start request is still loading its universe
+        self.stop_event: threading.Event | None = None   # set to end the current scan early
         self.symbols: list[str] = []
         self.timeframe      = scanner.DEFAULT_TIMEFRAME
         self.lookback        = scanner.DEFAULT_LOOKBACK
@@ -130,6 +133,11 @@ class ScannerState:
 
 
 state = ScannerState()
+
+# Cancelling the asyncio task doesn't end the worker thread its scan runs on, so
+# a stopped scan can still be winding down when the next one starts. The next
+# one waits here instead of running alongside it.
+_scan_lock = threading.Lock()
 
 
 async def broadcast(event: dict):
@@ -180,7 +188,7 @@ def _lt_row_to_signal(row: dict) -> dict:
     }
 
 
-def _run_scan_cycle(on_signal) -> tuple[int, int]:
+def _run_scan_cycle(on_signal, stop_event: threading.Event | None = None) -> tuple[int, int]:
     """
     The actual work for one scan cycle: the 12-strategy technical scan plus
     the long-term value screen, run off the event loop thread (called via
@@ -196,9 +204,26 @@ def _run_scan_cycle(on_signal) -> tuple[int, int]:
     non-daily scanner timeframe pays for its own small daily download here
     instead of reusing frames that would give it the wrong indicator).
 
+    Only one cycle runs at a time; stop_event ends it early.
+
     Returns (technical_signal_count, long_term_signal_count) for status
     bookkeeping.
     """
+    with _scan_lock:
+        return _run_scan_cycle_locked(on_signal, stop_event)
+
+
+def _run_scan_cycle_locked(on_signal, stop_event) -> tuple[int, int]:
+    # Copied up front: a stop/start mid-scan rewrites these on `state`.
+    symbols, timeframe = state.symbols, state.timeframe
+    lookback, min_margin = state.lookback, state.min_margin
+
+    def _stopped() -> bool:
+        return stop_event is not None and stop_event.is_set()
+
+    if _stopped():
+        return 0, 0
+
     def _on_technical_result(entry, df):
         if rl_live is not None:
             try:
@@ -208,18 +233,22 @@ def _run_scan_cycle(on_signal) -> tuple[int, int]:
         on_signal(entry)
 
     found, stock_data = scanner.scan(
-        state.symbols, timeframe=state.timeframe, lookback=state.lookback,
-        min_margin=state.min_margin, quiet=True, return_data=True,
-        on_result=_on_technical_result,
+        symbols, timeframe=timeframe, lookback=lookback,
+        min_margin=min_margin, quiet=True, return_data=True,
+        on_result=_on_technical_result, stop_event=stop_event,
     )
+    if _stopped():
+        return len(found), 0
 
-    lt_stock_data = stock_data if state.timeframe == '1d' else None
+    lt_stock_data = stock_data if timeframe == '1d' else None
     try:
-        lt_rows = long_term_screen.screen(state.symbols, stock_data=lt_stock_data, timeframe='1d')
+        lt_rows = long_term_screen.screen(symbols, stock_data=lt_stock_data, timeframe='1d')
     except Exception as e:
         log.warning('long-term value screen failed: %s', e)
         lt_rows = []
     for row in lt_rows:
+        if _stopped():
+            break
         entry = _lt_row_to_signal(row)
         try:
             on_signal(entry)
@@ -233,7 +262,7 @@ def _run_scan_cycle(on_signal) -> tuple[int, int]:
     return len(found), len(lt_rows)
 
 
-async def _scanner_loop():
+async def _scanner_loop(stop_event: threading.Event):
     """Mirrors scanner semantics from the old Streamlit thread, as an asyncio task."""
     force_first_scan = True
     loop = asyncio.get_running_loop()
@@ -274,7 +303,8 @@ async def _scanner_loop():
                 state.is_scanning = True
                 await broadcast({'type': 'status', 'data': json_ok(state.status())})
                 try:
-                    technical_count, lt_count = await asyncio.to_thread(_run_scan_cycle, _on_signal)
+                    technical_count, lt_count = await asyncio.to_thread(
+                        _run_scan_cycle, _on_signal, stop_event)
                     state.last_scan_at = datetime.now(timezone.utc).isoformat()
                     state.last_scan_count = technical_count + lt_count
                     state.last_error = None
@@ -311,6 +341,11 @@ def index():
     return FileResponse(STATIC_DIR / 'index.html')
 
 
+@app.get('/m')
+def mobile():
+    return FileResponse(STATIC_DIR / 'mobile.html')
+
+
 # ---------------------------------------------------------------------------
 # Scanner control
 # ---------------------------------------------------------------------------
@@ -336,7 +371,7 @@ def get_status():
 
 @app.post('/api/scanner/start')
 async def start_scanner(body: dict):
-    if state.running:
+    if state.running or state.starting:
         raise HTTPException(409, 'Scanner already running')
 
     exchange = body.get('exchange', 'all')
@@ -350,11 +385,14 @@ async def start_scanner(body: dict):
     if min_market_cap < 0:
         raise HTTPException(400, 'min_market_cap must not be negative')
 
+    state.starting = True
     try:
         equities = await asyncio.to_thread(
             scraping.get_us_equities, min_market_cap, exchanges, sector)
     except Exception as e:
         raise HTTPException(502, f'Failed to load the US equities universe: {e}')
+    finally:
+        state.starting = False
     symbols = [e['symbol'] for e in equities]
     if not symbols:
         raise HTTPException(400, 'No symbols matched that exchange/sector/market cap filter.')
@@ -368,7 +406,8 @@ async def start_scanner(body: dict):
     state.min_market_cap   = min_market_cap
     state.running          = True
     state.last_error       = None
-    state.task = asyncio.create_task(_scanner_loop())
+    state.stop_event       = threading.Event()
+    state.task = asyncio.create_task(_scanner_loop(state.stop_event))
 
     await broadcast({'type': 'status', 'data': json_ok(state.status())})
     return json_ok(state.status())
@@ -381,6 +420,8 @@ async def stop_scanner():
     # block that clears this — set it directly so the broadcast below can't
     # report a stale "still scanning" the instant after Stop was clicked.
     state.is_scanning = False
+    if state.stop_event:
+        state.stop_event.set()
     if state.task:
         state.task.cancel()
         state.task = None
@@ -417,21 +458,17 @@ def get_signals_summary():
     signals = signal_log.load_signals()
     buys  = [s for s in signals if s.get('direction') == 'BUY']
     sells = [s for s in signals if s.get('direction') == 'SELL']
-    beat  = [s for s in signals if (s.get('excess_roi') or 0) > 0]
-    # `.get(key, 0)` only falls back on a MISSING key — a long_term_value
-    # signal has the key present but explicitly None (it's a pass/fail
-    # fundamentals screen with no ROI figures, see _lt_row_to_signal), which
-    # used to reach sum() as None and crash the whole endpoint the first
-    # time one landed in the log. `or 0` treats missing and None the same,
-    # matching the `beat` filter just above.
-    avg_excess = (sum(s.get('excess_roi') or 0 for s in signals) / len(signals)) if signals else 0
-    hist = [s.get('excess_roi') or 0 for s in signals]
+    # Only backtested signals have an excess ROI. A long_term_value signal has
+    # the key present but None (it's a pass/fail fundamentals screen, see
+    # _lt_row_to_signal); counting it as 0 would drag the average towards 0.
+    hist = [s['excess_roi'] for s in signals if s.get('excess_roi') is not None]
     return json_ok({
         'total':       len(signals),
         'buys':        len(buys),
         'sells':       len(sells),
-        'beat_bench':  len(beat),
-        'avg_excess':  avg_excess,
+        'tested':      len(hist),
+        'beat_bench':  sum(1 for e in hist if e > 0),
+        'avg_excess':  sum(hist) / len(hist) if hist else None,
         'excess_hist': hist,
     })
 
@@ -465,17 +502,19 @@ def sector_summary(signals: list[dict], sector_map: dict[str, str], today: str) 
     for s in todays:
         sector = sector_map.get(s.get('symbol'), 'Unknown')
         b = buckets.setdefault(sector, {'sector': sector, 'total': 0, 'buys': 0,
-                                        'sells': 0, 'beat_bench': 0, '_excess_sum': 0.0,
+                                        'sells': 0, 'tested': 0, 'beat_bench': 0, '_excess_sum': 0.0,
                                         'symbols': []})
         b['total'] += 1
         if s.get('direction') == 'BUY':
             b['buys'] += 1
         elif s.get('direction') == 'SELL':
             b['sells'] += 1
-        excess = s.get('excess_roi') or 0
-        b['_excess_sum'] += excess
-        if excess > 0:
-            b['beat_bench'] += 1
+        excess = s.get('excess_roi')
+        if excess is not None:   # None: never backtested, see get_signals_summary
+            b['tested'] += 1
+            b['_excess_sum'] += excess
+            if excess > 0:
+                b['beat_bench'] += 1
         symbol = s.get('symbol')
         if symbol and symbol not in b['symbols']:
             b['symbols'].append(symbol)
@@ -485,8 +524,9 @@ def sector_summary(signals: list[dict], sector_map: dict[str, str], today: str) 
         'total':      b['total'],
         'buys':       b['buys'],
         'sells':      b['sells'],
+        'tested':     b['tested'],
         'beat_bench': b['beat_bench'],
-        'avg_excess': round(b['_excess_sum'] / b['total'], 2),
+        'avg_excess': round(b['_excess_sum'] / b['tested'], 2) if b['tested'] else None,
         'symbols':    b['symbols'],
     } for b in buckets.values()]
     rows.sort(key=lambda r: -r['total'])

@@ -127,7 +127,7 @@ function applyStatus(status) {
 function applySummary(summary) {
   $('m-total').textContent = summary.total;
   $('m-buysell').textContent = `${summary.buys} / ${summary.sells}`;
-  $('m-beat').textContent = summary.total ? `${summary.beat_bench}/${summary.total}` : '—';
+  $('m-beat').textContent = summary.tested ? `${summary.beat_bench}/${summary.tested}` : '—';
 
   const excessEl = $('m-excess');
   excessEl.textContent = fmtPct(summary.avg_excess);
@@ -193,7 +193,7 @@ function renderSectorStats(data) {
     const totalSpan = document.createElement('span');
     totalSpan.textContent = `${r.total} signal${r.total === 1 ? '' : 's'}`;
     const beatSpan = document.createElement('span');
-    beatSpan.textContent = `${r.beat_bench}/${r.total} beat`;
+    beatSpan.textContent = r.tested ? `${r.beat_bench}/${r.tested} beat` : 'not backtested';
     countRow.append(totalSpan, beatSpan);
 
     const dirRow = document.createElement('div');
