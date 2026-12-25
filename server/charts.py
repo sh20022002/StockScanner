@@ -31,7 +31,9 @@ def _figure(height: float, ratios=(1,)):
 
 def _title(ax, title: str, subtitle: str):
     ax.set_title(f'{title}\n', loc='left', color=INK, fontsize=14, fontweight='bold')
-    ax.text(0, 1.02, subtitle, transform=ax.transAxes, color=MUTED, fontsize=9.5)
+    # Offset in points: a share of the axes would reach the title on tall charts.
+    ax.annotate(subtitle, (0, 1), xycoords='axes fraction', xytext=(0, 6),
+                textcoords='offset points', color=MUTED, fontsize=9.5)
 
 
 def _date_axis(ax, dates: list):

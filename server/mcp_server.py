@@ -195,12 +195,16 @@ def plot_chart(
 
 def _plot_track_record(symbol: str | None) -> list:
     # The chart shows the newest calls only, so don't download prices for the rest.
-    signals = _signal_calls(symbol)[:charts.MAX_CALLS]
-    made = [c for c in _decision_calls(symbol)[0]
-            if c['direction'] != 'HOLD'][:charts.MAX_CALLS]
+    all_signals = _signal_calls(symbol)
+    all_made = [c for c in _decision_calls(symbol)[0] if c['direction'] != 'HOLD']
+    signals, made = all_signals[:charts.MAX_CALLS], all_made[:charts.MAX_CALLS]
     scored = _score(signals + made)
-    groups = {'Scanner signals': scored[:len(signals)],
-              "Claude's decisions": scored[len(signals):]}
+
+    def label(name, shown, total):
+        return name if len(shown) == len(total) else f'{name} (newest {len(shown)} of {len(total)})'
+
+    groups = {label('Scanner signals', signals, all_signals): scored[:len(signals)],
+              label("Claude's decisions", made, all_made): scored[len(signals):]}
     groups = {k: [c for c in v if c['score_pct'] is not None] for k, v in groups.items()}
     if not any(groups.values()):
         return ['No past calls to chart yet. Signals come from dashboard scans, decisions '

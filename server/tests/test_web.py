@@ -208,6 +208,14 @@ class TestHiddenElements:
         assert '[hidden] { display: none !important; }' in css
 
 
+class TestSectorPanelPlaceholder:
+    def test_page_does_not_claim_there_are_no_signals_before_loading(self):
+        html = (webapp.STATIC_DIR / 'index.html').read_text(encoding='utf-8')
+        panel = html.split('id="sector-stats-grid"')[1].split('</section>')[0]
+        assert 'Loading' in panel
+        assert 'No signals recorded' not in panel
+
+
 class TestMostRecentSignalDay:
     def test_no_signals_returns_none(self):
         assert _most_recent_signal_day([]) is None

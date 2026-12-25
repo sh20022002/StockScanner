@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 pytest.importorskip('mcp')
 
 import analysis
+import charts
 import decisions
 import mcp_server
 import performance
@@ -275,6 +276,21 @@ class TestCharts:
         assert 'No past calls' in call('plot_chart', kind='track_record').content[0].text
         decisions.append({**TestDecisionLog.GOOD, 'logged_at': '2026-03-02T10:00:00'})
         assert 'of 1 finished' in self.image(kind='track_record')
+
+    def test_track_record_says_when_older_calls_are_left_out(self):
+        signal_log.save_signals([
+            {'time': '2026-03-02 00:00:00', 'symbol': 'AAPL', 'direction': 'BUY', 'price': 1.0}
+        ] * (charts.MAX_CALLS + 5))
+        assert 'newest 25 of 30' in self.image(kind='track_record')
+
+    @pytest.mark.parametrize('height', [4, 11, 20])
+    def test_subtitle_stays_below_the_title_at_any_height(self, height):
+        fig, (ax,) = charts._figure(height)
+        charts._title(ax, 'Title', 'Subtitle')
+        fig.canvas.draw()
+        # The title ends in a blank line, so its text is the top half of its box.
+        title = ax._left_title.get_window_extent()
+        assert ax.texts[0].get_window_extent().y1 <= title.y0 + title.height / 2
 
     def test_errors(self):
         assert 'needs a symbol' in error('plot_chart', kind='price')
