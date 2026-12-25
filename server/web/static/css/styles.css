@@ -1,0 +1,595 @@
+:root {
+  /* Near-true-black ramp — matches the SmarTraid mark's black canvas, with
+     enough separation between bg/panel/inset that panels still read as
+     layered surfaces rather than flattening into the background. */
+  --bg:        #050608;
+  --bg-panel:  #0d1016;
+  --bg-inset:  #090b10;
+  --border:    #1c212f;
+  --text:      #eef0f5;
+  --text-dim:  #8b92a8;
+  --text-mute: #565d72;
+  --green:     #00d97e;
+  --red:       #ff4d6a;
+  --amber:     #ffb454;
+  --blue:      #4d9dff;
+  --mono: 'SFMono-Regular', 'JetBrains Mono', Consolas, 'Liberation Mono', monospace;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --radius: 12px;
+  --shadow-panel: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  /* A faint brand-green glow in the top-left corner — subtle enough not to
+     touch legibility of anything laid over it, echoes the mark's palette
+     without needing the mark itself as a background image. */
+  background:
+    radial-gradient(ellipse 900px 480px at 12% -12%, color-mix(in srgb, var(--green) 6%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  overflow-x: hidden;
+}
+
+/* A `display` set on a class would otherwise beat the hidden attribute. */
+[hidden] { display: none !important; }
+
+/* ── Topbar ─────────────────────────────────────────────────────────── */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-icon { display: flex; flex-shrink: 0; }
+.brand-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.2; }
+.brand-name { font-weight: 800; font-size: 1.22em; letter-spacing: 0.01em; }
+.brand-name .accent { color: var(--green); }
+.brand-sub { color: var(--text-dim); font-size: 0.72em; letter-spacing: 0.05em; text-transform: uppercase; }
+.brand-badge {
+  font-size: 0.68em; font-weight: 700; letter-spacing: 0.05em;
+  padding: 3px 9px; border-radius: 999px;
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.status-cluster { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  font-size: 0.8em;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+.pill-muted { color: var(--text-dim); }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-mute); }
+
+.pill[data-state="connected"] .dot,
+.pill[data-state="running"] .dot { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 1.6s infinite; }
+.pill[data-state="connecting"] .dot { background: var(--amber); animation: pulse 1.6s infinite; }
+.pill[data-state="stopped"] .dot,
+.pill[data-state="disconnected"] .dot { background: var(--red); }
+.pill[data-state="open"] .dot { background: var(--green); }
+.pill[data-state="closed"] .dot { background: var(--text-mute); }
+.pill[data-state="active"] .dot { background: var(--blue); }
+.pill[data-state="unavailable"] .dot { background: var(--text-mute); }
+
+/* A visibly different, faster/brighter pulse from plain "running" — the pill
+   alone used to be the only cue a scan was actually in flight right now. */
+.pill[data-state="scanning"] {
+  color: var(--blue);
+  border-color: color-mix(in srgb, var(--blue) 55%, var(--border));
+  background: color-mix(in srgb, var(--blue) 14%, var(--bg-inset));
+}
+.pill[data-state="scanning"] .dot {
+  background: var(--blue); box-shadow: 0 0 8px var(--blue);
+  animation: pulse 0.7s infinite;
+}
+
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+/* ── Scanning banner ────────────────────────────────────────────────────
+   Full-width, hard to miss — the pill pulsing a bit faster wasn't enough on
+   its own; this is meant to be seen without staring at the top bar. */
+.scanning-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 20px;
+  font-size: 0.85em; font-weight: 600;
+  color: #eef6ff;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--blue) 55%, var(--bg)),
+    color-mix(in srgb, var(--green) 45%, var(--bg)),
+    color-mix(in srgb, var(--blue) 55%, var(--bg)));
+  background-size: 200% 100%;
+  animation: scan-shimmer 2.2s linear infinite;
+  border-bottom: 1px solid color-mix(in srgb, var(--blue) 40%, var(--border));
+}
+.scanning-banner-spinner {
+  width: 13px; height: 13px; flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes scan-shimmer { from { background-position: 0% 0; } to { background-position: -200% 0; } }
+
+.btn-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 1.05em;
+  line-height: 1;
+  cursor: pointer;
+  transition: filter 0.12s, color 0.12s;
+}
+.btn-icon:hover:not(:disabled) { filter: brightness(1.3); color: var(--text); }
+.btn-icon:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-icon.spinning { animation: spin 0.7s linear infinite; color: var(--blue); }
+
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* ── Layout grid ────────────────────────────────────────────────────── */
+
+.layout {
+  display: grid;
+  grid-template-columns: 260px 1fr 1fr;
+  grid-template-areas:
+    "sector  sector    sector"
+    "rail    metrics  metrics"
+    "rail    feed      chart"
+    "rail    dist       chart"
+    "history history history";
+  gap: 14px;
+  padding: 16px;
+  max-width: 1800px;
+  margin: 0 auto;
+}
+
+.sector-stats-panel { grid-area: sector; }
+.control-rail { grid-area: rail; }
+.metrics-row  { grid-area: metrics; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.feed-panel   { grid-area: feed; }
+.chart-panel  { grid-area: chart; }
+.dist-panel   { grid-area: dist; }
+.history-panel{ grid-area: history; }
+
+@media (max-width: 1200px) {
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "sector" "rail" "metrics" "feed" "chart" "dist" "history";
+  }
+  .metrics-row { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ── Panels ─────────────────────────────────────────────────────────── */
+
+.panel {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-width: 0;
+  box-shadow: var(--shadow-panel);
+}
+
+/* A thin colored accent per section — mostly monochrome dashboard otherwise,
+   this is the "little bit of color" that makes each panel identifiable at a
+   glance instead of every card reading as the same gray box. */
+.panel::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: var(--accent, var(--border));
+}
+.sector-stats-panel { --accent: linear-gradient(90deg, var(--green), var(--amber)); }
+.control-rail        { --accent: var(--blue); }
+.feed-panel           { --accent: linear-gradient(90deg, var(--green), var(--red)); }
+.chart-panel          { --accent: linear-gradient(90deg, var(--blue), var(--green)); }
+.dist-panel           { --accent: linear-gradient(90deg, var(--amber), var(--blue)); }
+.history-panel        { --accent: linear-gradient(90deg, var(--blue), var(--amber)); }
+
+.panel-title {
+  font-size: 0.95em;
+  font-weight: 700;
+  margin: 0 0 12px;
+  color: var(--text);
+  letter-spacing: 0.03em;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.panel-head .panel-title { margin: 0; }
+
+/* ── Control rail ───────────────────────────────────────────────────── */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 0.82em;
+  color: var(--text-dim);
+}
+.field em { color: var(--blue); font-style: normal; font-family: var(--mono); }
+
+.field select, .field input[type="text"] {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 9px;
+  font-size: 0.95em;
+  font-family: var(--sans);
+}
+.field input[type="range"] { width: 100%; accent-color: var(--blue); }
+.field-note { color: var(--text-mute); font-size: 0.9em; }
+
+.cap-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.cap-chip {
+  background: var(--bg-inset); border: 1px solid var(--border); border-radius: 999px;
+  color: var(--text-dim); font-size: 0.76em; font-family: var(--sans);
+  padding: 3px 10px; cursor: pointer; transition: filter 0.12s, color 0.12s, border-color 0.12s;
+}
+.cap-chip:hover { filter: brightness(1.25); color: var(--text); }
+.cap-chip.active {
+  color: var(--blue); border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
+  background: color-mix(in srgb, var(--blue) 12%, var(--bg-inset));
+}
+
+.btn {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--text);
+  font-size: 0.88em;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.12s;
+}
+.btn:hover:not(:disabled) { filter: brightness(1.25); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-ghost { width: 100%; color: var(--text-dim); }
+
+.hint { font-size: 0.78em; color: var(--text-mute); margin: 6px 0 0; }
+.error { font-size: 0.78em; color: var(--red); margin: 6px 0 0; }
+.hint-pending {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--border));
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-weight: 600;
+}
+
+/* ── Modern toggle switch ──────────────────────────────────────────────
+   Reusable switch component (currently the scanner's Start/Stop control,
+   the only real on/off toggle in this app) — an iOS/Material-style pill
+   with a sliding thumb, in place of separate Start/Stop buttons. */
+
+.switch-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.switch-row-label { font-size: 0.82em; color: var(--text-dim); flex: 1; }
+.switch-row-state { font-size: 0.78em; color: var(--text-mute); font-family: var(--mono); min-width: 52px; }
+
+.switch {
+  position: relative;
+  width: 42px; height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.18s, border-color 0.18s;
+}
+.switch:hover { filter: brightness(1.2); }
+.switch:disabled { opacity: 0.5; cursor: not-allowed; }
+.switch .switch-thumb {
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: var(--text-mute);
+  transition: transform 0.18s ease, background 0.18s;
+}
+.switch[aria-checked="true"] {
+  background: color-mix(in srgb, var(--green) 25%, var(--bg-inset));
+  border-color: color-mix(in srgb, var(--green) 50%, var(--border));
+}
+.switch[aria-checked="true"] .switch-thumb {
+  background: var(--green);
+  transform: translateX(18px);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--green) 60%, transparent);
+}
+
+/* ── Daily statistics by sector ────────────────────────────────────── */
+
+.sector-stats-panel .panel-head { margin-bottom: 10px; }
+.sector-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+.sector-card {
+  background: var(--bg-inset); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px;
+  transition: background 0.15s, border-color 0.15s;
+}
+.sector-card[title] { cursor: pointer; }
+.sector-card[title]:hover { filter: brightness(1.15); }
+.sector-card.upside {
+  background: color-mix(in srgb, var(--green) 13%, var(--bg-inset));
+  border-color: color-mix(in srgb, var(--green) 38%, var(--border));
+}
+.sector-card.downside {
+  background: color-mix(in srgb, var(--red) 13%, var(--bg-inset));
+  border-color: color-mix(in srgb, var(--red) 38%, var(--border));
+}
+.sector-card-name {
+  font-weight: 600; font-size: 0.85em; margin-bottom: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sector-card-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-family: var(--mono); font-size: 0.78em; color: var(--text-dim); margin-bottom: 3px;
+}
+.sector-card-excess { font-family: var(--mono); font-size: 0.82em; font-weight: 700; margin-top: 4px; }
+
+/* ── Metrics tiles ──────────────────────────────────────────────────── */
+
+.tile {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  text-align: center;
+  box-shadow: var(--shadow-panel);
+}
+.tile-label { font-size: 0.72em; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+.tile-value { font-family: var(--mono); font-size: 1.4em; font-weight: 700; margin-top: 4px; }
+.tile-value.pos { color: var(--green); }
+.tile-value.neg { color: var(--red); }
+
+/* ── Feed ───────────────────────────────────────────────────────────── */
+
+.feed-filters { display: flex; gap: 8px; }
+.feed-filters select, .feed-filters input {
+  background: var(--bg-inset); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); padding: 5px 8px; font-size: 0.82em;
+}
+.feed-filters input { width: 110px; }
+
+.feed-list { max-height: 480px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.feed-empty { text-align: center; padding: 40px 0; color: var(--text-mute); }
+
+.feed-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 9px 12px; border-radius: 8px;
+  background: var(--bg-inset);
+  border-left: 3px solid var(--text-mute);
+  cursor: pointer;
+  animation: slide-in 0.25s ease-out;
+}
+.feed-item:hover { filter: brightness(1.15); }
+.feed-item.buy  { border-left-color: var(--green); }
+.feed-item.sell { border-left-color: var(--red); }
+
+@keyframes slide-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+.feed-left { display: flex; align-items: center; gap: 8px; }
+.feed-dir { font-weight: 700; font-size: 0.85em; }
+.feed-dir.buy  { color: var(--green); }
+.feed-dir.sell { color: var(--red); }
+.feed-symbol { font-weight: 700; }
+.feed-time { color: var(--text-mute); font-size: 0.78em; font-family: var(--mono); }
+.feed-right { text-align: right; font-family: var(--mono); font-size: 0.85em; }
+.feed-excess.pos { color: var(--green); }
+.feed-excess.neg { color: var(--red); }
+.feed-strategy { color: var(--text-dim); font-size: 0.78em; margin-left: 8px; }
+
+/* ── Chart panel ────────────────────────────────────────────────────── */
+
+.chart-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.chart-controls input[type="text"], .chart-controls select {
+  background: var(--bg-inset); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); padding: 6px 9px; font-size: 0.85em;
+}
+.chart-controls input[type="text"] { width: 150px; }
+/* .btn defaults to flex:1 for the primary Start/Stop-style buttons it was
+   built for — wrong here, where it sits alongside inputs/selects/checkboxes
+   that size to content. */
+.chart-controls .btn { flex: 0 0 auto; }
+
+.chk-field {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 0.82em; color: var(--text-dim); cursor: pointer; white-space: nowrap;
+}
+.chk-field input[type="checkbox"] { accent-color: var(--blue); cursor: pointer; }
+
+.ma-selector {
+  display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  padding: 5px 9px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px;
+}
+
+.verdict-banner {
+  margin: 10px 0; padding: 8px 12px; border-radius: 7px;
+  font-size: 0.85em; font-weight: 600; border: 1px solid var(--border);
+}
+.verdict-banner.buy  { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+.verdict-banner.sell { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
+.verdict-banner.none { color: var(--text-dim); }
+
+.entry-price-banner {
+  margin: 0 0 10px; padding: 7px 12px; border-radius: 7px;
+  font-size: 0.8em; border: 1px solid var(--border); color: var(--text-dim);
+}
+.entry-price-banner strong { color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+.hmm-banner {
+  margin: 0 0 10px; padding: 7px 12px; border-radius: 7px;
+  font-size: 0.8em; border: 1px solid var(--border); color: var(--text-dim);
+}
+.hmm-banner strong { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.hmm-state { font-weight: 700; }
+.hmm-state.positive { color: var(--green); }
+.hmm-state.negative { color: var(--red); }
+.hmm-state.neutral  { color: var(--amber); }
+
+.long-term-banner {
+  margin: 0 0 10px; padding: 7px 12px; border-radius: 7px;
+  font-size: 0.8em; border: 1px solid var(--border); color: var(--text-dim);
+}
+.long-term-banner strong { color: var(--text); font-weight: 600; }
+
+.chart-container { height: 380px; margin-top: 4px; position: relative; }
+.chart-placeholder {
+  height: 100%; display: flex; align-items: center; justify-content: center;
+  color: var(--text-mute);
+}
+/* Fullscreen fills the viewport via the UA stylesheet already; this just
+   keeps the dark theme (instead of a default black/white) and gives the
+   chart some breathing room instead of touching the screen edges. */
+.chart-container:fullscreen, .chart-container:-webkit-full-screen {
+  height: 100vh; background: var(--bg); padding: 16px;
+}
+
+.chart-legend {
+  position: absolute; top: 8px; left: 8px; z-index: 2;
+  display: flex; flex-direction: column; gap: 3px;
+  background: color-mix(in srgb, var(--bg-panel) 82%, transparent);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 9px; pointer-events: none;
+  font-size: 0.74em; color: var(--text-dim);
+}
+.chart-legend-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chart-legend-swatch { width: 10px; height: 2px; border-radius: 1px; flex: none; }
+
+.strategy-table-wrap, .history-table-wrap { overflow-x: auto; margin-top: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.82em; }
+th {
+  text-align: right; padding: 6px 8px; color: var(--text-dim);
+  border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
+}
+th:nth-child(1), th:nth-child(2) { text-align: left; }
+td {
+  text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--bg-inset);
+  font-family: var(--mono); white-space: nowrap;
+}
+td:nth-child(1), td:nth-child(2) { text-align: left; font-family: var(--sans); }
+tr.selected-row td { background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.history-table tbody tr { cursor: pointer; }
+.history-table tbody tr:hover td { background: var(--bg-inset); }
+.num-pos { color: var(--green); }
+.num-neg { color: var(--red); }
+.star { color: var(--amber); }
+
+/* ── Past signals ───────────────────────────────────────────────────── */
+
+.past-signals { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.panel-subtitle {
+  font-size: 0.88em; font-weight: 600; margin: 0 0 6px; color: var(--text);
+}
+.panel-subtitle span { color: var(--text-dim); font-weight: 400; font-family: var(--mono); }
+.past-signals .hint { margin: 0 0 10px; }
+#perf-canvas { width: 100%; max-width: 640px; height: 160px; display: block; margin-bottom: 10px; }
+.past-signals-table-wrap { overflow-x: auto; }
+.past-signals-row { cursor: default; }
+
+/* ── Company info ───────────────────────────────────────────────────── */
+
+.company-info, .news-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+.company-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.badge {
+  background: var(--bg-inset); border: 1px solid var(--border); border-radius: 999px;
+  padding: 3px 11px; font-size: 0.78em; color: var(--text-dim);
+}
+.badge.rec-buy        { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+.badge.rec-sell        { color: var(--red);   border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
+.badge.rec-hold, .badge.rec-none { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--border)); }
+
+.company-facts {
+  display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.82em;
+  color: var(--text-dim); font-family: var(--mono); margin-bottom: 10px;
+}
+.company-facts a { color: var(--blue); text-decoration: none; }
+.company-facts a:hover { text-decoration: underline; }
+
+.company-summary {
+  font-size: 0.85em; color: var(--text-dim); line-height: 1.55;
+  max-height: 4.7em; overflow: hidden; margin: 0;
+}
+.company-summary.expanded { max-height: none; }
+.company-summary-toggle {
+  background: none; border: none; color: var(--blue); font-size: 0.8em;
+  cursor: pointer; padding: 6px 0 0; font-family: var(--sans);
+}
+.company-summary-toggle:hover { text-decoration: underline; }
+
+/* ── News ───────────────────────────────────────────────────────────── */
+
+.news-list { display: flex; flex-direction: column; gap: 7px; }
+.news-item {
+  display: block; padding: 9px 11px; border-radius: 7px;
+  background: var(--bg-inset); text-decoration: none; border: 1px solid transparent;
+}
+.news-item:hover { border-color: var(--border); filter: brightness(1.1); }
+.news-title { color: var(--text); font-size: 0.85em; font-weight: 600; display: block; margin-bottom: 3px; }
+.news-meta { color: var(--text-mute); font-size: 0.75em; font-family: var(--mono); }
+
+/* ── Distribution ───────────────────────────────────────────────────── */
+
+.dist-grid { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; justify-content: center; }
+
+/* ── Footer ─────────────────────────────────────────────────────────── */
+
+.footer {
+  text-align: center;
+  color: var(--text-mute);
+  font-size: 0.78em;
+  padding: 18px 20px 30px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }

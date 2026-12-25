@@ -1,0 +1,362 @@
+/* Phone-first page served at /m — the Android WebView's home screen.
+   Self-contained (does not load styles.css) so this page has no dependency
+   on the desktop dashboard's layout rules. */
+
+:root {
+  --bg:        #050608;
+  --bg-panel:  #0d1016;
+  --bg-inset:  #0a0d13;
+  --border:    #1c212f;
+  --text:      #eef0f5;
+  --text-dim:  #8b92a8;
+  --text-mute: #565d72;
+  --green:     #00d97e;
+  --red:       #ff4d6a;
+  --blue:      #4d9dff;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'SFMono-Regular', 'JetBrains Mono', Consolas, 'Liberation Mono', monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  overflow-x: hidden;
+  width: 100%;
+  max-width: 100vw;
+}
+
+button { font-family: inherit; }
+
+/* ── Topbar ─────────────────────────────────────────────────────────── */
+
+.m-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+
+.m-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.m-brand-name {
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.m-accent { color: var(--green); }
+
+.m-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.m-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.m-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-mute);
+  flex: none;
+}
+
+.m-pill[data-state="connected"] .m-dot,
+.m-pill[data-state="running"] .m-dot   { background: var(--green); box-shadow: 0 0 6px color-mix(in srgb, var(--green) 70%, transparent); }
+.m-pill[data-state="connecting"] .m-dot,
+.m-pill[data-state="scanning"] .m-dot  { background: var(--blue); }
+.m-pill[data-state="disconnected"] .m-dot,
+.m-pill[data-state="error"] .m-dot     { background: var(--red); }
+.m-pill[data-state="stopped"] .m-dot   { background: var(--text-mute); }
+
+/* ── Layout ─────────────────────────────────────────────────────────── */
+
+.m-main {
+  padding: 16px;
+  padding-bottom: 32px;
+  max-width: 100%;
+}
+
+.m-view { width: 100%; }
+
+/* ── Scan button ────────────────────────────────────────────────────── */
+
+.m-scan-btn {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  border-radius: 14px;
+  border: none;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #04140c;
+  background: var(--green);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--green) 30%, transparent);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-scan-btn[data-running="true"] {
+  color: #200409;
+  background: var(--red);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--red) 30%, transparent);
+}
+
+.m-scan-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.m-error {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--red) 45%, var(--border));
+  background: color-mix(in srgb, var(--red) 12%, var(--bg-inset));
+  color: var(--red);
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* ── Filter chips ───────────────────────────────────────────────────── */
+
+.m-chips {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+
+.m-chip {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-chip.is-active {
+  border-color: var(--blue);
+  color: var(--text);
+  background: color-mix(in srgb, var(--blue) 16%, var(--bg-panel));
+}
+
+/* ── Signals list ───────────────────────────────────────────────────── */
+
+.m-signals-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.m-signal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-signal-row:active { background: var(--bg-inset); }
+
+.m-signal-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.m-signal-symbol {
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.m-signal-time {
+  font-size: 12px;
+  color: var(--text-mute);
+}
+
+.m-signal-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+}
+
+.m-signal-dir {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.m-signal-dir[data-dir="BUY"]  { color: var(--green); }
+.m-signal-dir[data-dir="SELL"] { color: var(--red); }
+
+.m-signal-price {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.m-empty {
+  margin: 20px 0;
+  text-align: center;
+  color: var(--text-mute);
+  font-size: 13px;
+}
+
+/* ── Detail view ────────────────────────────────────────────────────── */
+
+.m-back-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.m-detail-symbol {
+  margin: 16px 0 4px;
+  font-family: var(--mono);
+  font-size: 22px;
+}
+
+.m-section-title {
+  margin: 22px 0 10px;
+  font-size: 14px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.m-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.m-summary-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  min-width: 0;
+}
+
+.m-summary-label {
+  display: block;
+  font-size: 11px;
+  color: var(--text-mute);
+  margin-bottom: 3px;
+}
+
+.m-summary-value {
+  display: block;
+  font-family: var(--mono);
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.m-summary-value[data-tone="green"] { color: var(--green); }
+.m-summary-value[data-tone="red"]   { color: var(--red); }
+
+.m-history-list, .m-news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.m-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  font-size: 13px;
+  min-height: 44px;
+}
+
+.m-news-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  min-height: 44px;
+}
+
+.m-news-row a {
+  color: var(--blue);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.4;
+  display: block;
+}
+
+.m-news-row a:active { opacity: 0.7; }
+
+.m-news-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-mute);
+}
+
+@media (min-width: 480px) {
+  .m-main { padding: 20px; }
+}

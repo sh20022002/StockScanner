@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmarTraid — Monitor Station</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%23050608%22/><rect x=%226%22 y=%2212%22 width=%225%22 height=%228%22 rx=%221.5%22 fill=%22%2300d97e%22/><rect x=%2213.5%22 y=%228%22 width=%225%22 height=%2216%22 rx=%221.5%22 fill=%22%23ff4d6a%22/><rect x=%2221%22 y=%2214%22 width=%225%22 height=%226%22 rx=%221.5%22 fill=%22%2300d97e%22/></svg>">
+<link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <!-- Candlestick "chip" mark — a compact original reinterpretation of the
+         brand (market data + AI), not a reproduction of any source artwork. -->
+    <svg class="brand-icon" width="34" height="34" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="9" stroke="url(#brandRing)" stroke-width="1.6"/>
+      <line x1="9" y1="8" x2="9" y2="24" stroke="#00d97e" stroke-width="1.3" stroke-linecap="round"/>
+      <rect x="6.5" y="12" width="5" height="8" rx="1.4" fill="#00d97e"/>
+      <line x1="16" y1="5" x2="16" y2="27" stroke="#ff4d6a" stroke-width="1.3" stroke-linecap="round"/>
+      <rect x="13.5" y="9" width="5" height="14" rx="1.4" fill="#ff4d6a"/>
+      <line x1="23" y1="9" x2="23" y2="21" stroke="#00d97e" stroke-width="1.3" stroke-linecap="round"/>
+      <rect x="20.5" y="13" width="5" height="6" rx="1.4" fill="#00d97e"/>
+      <defs>
+        <linearGradient id="brandRing" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#00d97e"/>
+          <stop offset="1" stop-color="#4d9dff"/>
+        </linearGradient>
+      </defs>
+    </svg>
+    <div class="brand-text">
+      <span class="brand-name">Smar<span class="accent">T</span>raid</span>
+      <span class="brand-sub">Monitor Station</span>
+    </div>
+    <span class="brand-badge" title="RL is always blended into every scan — see the RL pill">AI Native</span>
+  </div>
+
+  <div class="status-cluster">
+    <div class="pill" id="conn-pill" data-state="connecting"><span class="dot"></span><span id="conn-label">connecting…</span></div>
+    <div class="pill" id="scan-pill" data-state="stopped"><span class="dot"></span><span id="scan-label">scanner stopped</span></div>
+    <div class="pill pill-muted" id="market-pill"><span class="dot"></span><span id="market-label">market —</span></div>
+    <div class="pill pill-muted" id="rl-pill" title="Always blended in when a trained checkpoint exists — no on/off switch.">
+      <span class="dot"></span><span id="rl-label">RL —</span>
+    </div>
+    <button id="refresh-btn" class="btn-icon" type="button" title="Refresh data now" aria-label="Refresh data now">⟳</button>
+  </div>
+</header>
+
+<div class="scanning-banner" id="scanning-banner" hidden>
+  <span class="scanning-banner-spinner" aria-hidden="true"></span>
+  Scanning now — fetching data and running the strategy set across the universe…
+</div>
+
+<main class="layout">
+
+  <!-- ── Daily statistics by sector ───────────────────────────────── -->
+  <section class="panel sector-stats-panel">
+    <div class="panel-head">
+      <h2 class="panel-title">Today's Signals by Sector</h2>
+      <span class="hint" id="sector-stats-date"></span>
+    </div>
+    <div class="sector-stats-grid" id="sector-stats-grid">
+      <div class="feed-empty">Loading sectors…</div>
+    </div>
+  </section>
+
+  <!-- ── Control rail ─────────────────────────────────────────────── -->
+  <section class="panel control-rail">
+    <h2 class="panel-title">Scanner Controls</h2>
+
+    <label class="field">
+      <span>Universe</span>
+      <select id="exchange-select">
+        <option value="all" selected>All US exchanges</option>
+        <option value="nasdaq">NASDAQ</option>
+        <option value="nyse">NYSE</option>
+        <option value="amex">NYSE American</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Sector</span>
+      <select id="sector-select">
+        <option value="" selected>All sectors</option>
+        <option value="Technology">Technology</option>
+        <option value="Healthcare">Healthcare</option>
+        <option value="Financial Services">Financial Services</option>
+        <option value="Consumer Cyclical">Consumer Cyclical</option>
+        <option value="Industrials">Industrials</option>
+        <option value="Communication Services">Communication Services</option>
+        <option value="Consumer Defensive">Consumer Defensive</option>
+        <option value="Energy">Energy</option>
+        <option value="Utilities">Utilities</option>
+        <option value="Real Estate">Real Estate</option>
+        <option value="Basic Materials">Basic Materials</option>
+      </select>
+    </label>
+
+    <label class="field" id="market-cap-field">
+      <span>Min market cap <em id="market-cap-val">$2.0B</em></span>
+      <input id="market-cap-range" type="range" min="0" max="3000" step="0.1" value="2">
+      <div class="cap-presets" id="cap-presets">
+        <button type="button" class="cap-chip" data-cap="0">Nano</button>
+        <button type="button" class="cap-chip" data-cap="0.05">Micro</button>
+        <button type="button" class="cap-chip" data-cap="0.3">Small</button>
+        <button type="button" class="cap-chip" data-cap="2">Mid</button>
+        <button type="button" class="cap-chip" data-cap="10">Large</button>
+        <button type="button" class="cap-chip" data-cap="200">Mega</button>
+      </div>
+      <span class="field-note" id="market-cap-note">checking universe size…</span>
+    </label>
+
+    <label class="field">
+      <span>Timeframe</span>
+      <select id="timeframe-select">
+        <option value="1d" selected>1d</option>
+        <option value="1h">1h</option>
+        <option value="5d">5d</option>
+        <option value="1wk">1wk</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Lookback <em id="lookback-val">1</em> bar(s)</span>
+      <input id="lookback-range" type="range" min="1" max="10" value="1">
+    </label>
+
+    <label class="field">
+      <span>Consensus margin <em id="margin-val">2</em></span>
+      <input id="margin-range" type="range" min="1" max="6" value="2">
+    </label>
+
+    <div class="switch-row">
+      <span class="switch-row-label">Scanner</span>
+      <button type="button" id="scan-toggle" class="switch" role="switch" aria-checked="false" aria-label="Start or stop the scanner">
+        <span class="switch-thumb"></span>
+      </button>
+      <span class="switch-row-state" id="scan-toggle-state">Stopped</span>
+    </div>
+    <button id="clear-btn" class="btn btn-ghost">🗑 Clear history</button>
+
+    <p class="hint" id="scan-hint">Not scanning.</p>
+    <p class="hint hint-pending" id="restart-pending-hint" hidden></p>
+    <p class="error" id="scan-error" hidden></p>
+  </section>
+
+  <!-- ── Metrics row ──────────────────────────────────────────────── -->
+  <section class="metrics-row">
+    <div class="tile"><div class="tile-label">Total signals</div><div class="tile-value" id="m-total">—</div></div>
+    <div class="tile"><div class="tile-label">Buy / Sell</div><div class="tile-value" id="m-buysell">—</div></div>
+    <div class="tile"><div class="tile-label">Beat buy &amp; hold</div><div class="tile-value" id="m-beat">—</div></div>
+    <div class="tile"><div class="tile-label">Avg excess ROI</div><div class="tile-value" id="m-excess">—</div></div>
+    <div class="tile"><div class="tile-label">Next scan</div><div class="tile-value" id="m-next">—</div></div>
+  </section>
+
+  <!-- ── Feed + Chart ─────────────────────────────────────────────── -->
+  <section class="panel feed-panel">
+    <div class="panel-head">
+      <h2 class="panel-title">Live Signal Feed</h2>
+      <div class="feed-filters">
+        <select id="feed-direction">
+          <option>All</option><option>BUY</option><option>SELL</option>
+        </select>
+        <select id="feed-horizon" title="Long-term = signal detected on 1wk/5d bars. Short/Mid-term = 1d/1h.">
+          <option>All</option>
+          <option value="short_mid">Short/Mid-term</option>
+          <option value="long_term">Long-term</option>
+        </select>
+        <select id="feed-sort">
+          <option value="time">Sort: Newest</option>
+          <option value="confidence">Sort: Confidence</option>
+        </select>
+        <input id="feed-symbol" type="text" placeholder="filter symbol…" spellcheck="false">
+      </div>
+    </div>
+    <p class="hint">
+      <strong>Horizon</strong> follows the timeframe a signal was detected on — long-term
+      means weekly/5-day bars, short/mid-term means daily or faster. Same strategies, not a
+      separate methodology.
+    </p>
+    <div class="feed-list" id="feed-list">
+      <div class="feed-empty">No signals yet — start the scanner.</div>
+    </div>
+  </section>
+
+  <section class="panel chart-panel">
+    <div class="panel-head">
+      <h2 class="panel-title">Chart &amp; Backtest</h2>
+      <div class="chart-controls">
+        <input id="symbol-input" list="universe-list" type="text" placeholder="Symbol e.g. AAPL" spellcheck="false">
+        <datalist id="universe-list"></datalist>
+        <select id="chart-interval">
+          <option value="1d" selected>1d</option>
+          <option value="1h">1h</option>
+          <option value="5d">5d</option>
+          <option value="1wk">1wk</option>
+        </select>
+        <select id="chart-period">
+          <option value="2y" selected>2y</option>
+          <option value="1y">1y</option>
+          <option value="6mo">6mo</option>
+          <option value="max">max</option>
+        </select>
+        <div class="ma-selector" title="Which moving averages to overlay on the chart">
+          <label class="chk-field"><input type="checkbox" class="ma-toggle" value="SMA20" checked> SMA20</label>
+          <label class="chk-field"><input type="checkbox" class="ma-toggle" value="SMA50" checked> SMA50</label>
+          <label class="chk-field"><input type="checkbox" class="ma-toggle" value="SMA100"> SMA100</label>
+          <label class="chk-field"><input type="checkbox" class="ma-toggle" value="SMA150" checked> SMA150</label>
+          <label class="chk-field"><input type="checkbox" class="ma-toggle" value="SMA200"> SMA200</label>
+        </div>
+        <label class="chk-field" title="Two straight trendlines from the lowest-open candle: Peaks through swing highs, Troughs through swing lows. Needs at least 3 confirming candles or it doesn't draw. Toggling this updates the chart immediately, no need to click Analyse again.">
+          <input type="checkbox" id="show-bounds-toggle"> Peaks &amp; Troughs
+        </label>
+        <label class="chk-field" title="Inline 3-state Gaussian HMM fit on this chart's own data — projected forward, not a persisted model. Toggling this updates the chart immediately, no need to click Analyse again.">
+          <input type="checkbox" id="show-hmm-toggle"> HMM projection
+        </label>
+        <button id="analyse-btn" class="btn btn-start">🔎 Analyse</button>
+        <button id="fullscreen-btn" class="btn" title="View the chart full screen">⛶ Full screen</button>
+      </div>
+    </div>
+
+    <div class="verdict-banner" id="verdict-banner" hidden></div>
+    <div class="entry-price-banner" id="entry-price-banner" hidden></div>
+    <div class="hmm-banner" id="hmm-banner" hidden></div>
+    <div class="long-term-banner" id="long-term-banner" hidden></div>
+
+    <div id="chart-container" class="chart-container">
+      <div class="chart-placeholder" id="chart-placeholder">Pick a symbol and click Analyse.</div>
+      <div class="chart-legend" id="chart-legend" hidden></div>
+    </div>
+
+    <div class="strategy-table-wrap">
+      <table class="strategy-table" id="strategy-table" hidden>
+        <thead>
+          <tr>
+            <th></th><th>Strategy</th><th>Train ROI</th><th>ROI</th>
+            <th>Buy&amp;Hold</th><th>Excess</th><th>Win%</th><th>Trades</th><th>Max DD</th>
+          </tr>
+        </thead>
+        <tbody id="strategy-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="past-signals" id="past-signals" hidden>
+      <h3 class="panel-subtitle">Past Signals <span id="past-signals-symbol"></span></h3>
+      <p class="hint">
+        <strong>Call return</strong> is the real price move since each signal, signed so a
+        positive number always means the call was right — not a backtest figure.
+      </p>
+      <canvas id="perf-canvas" width="640" height="160"></canvas>
+      <div class="past-signals-table-wrap">
+        <table class="past-signals-table" id="past-signals-table">
+          <thead>
+            <tr>
+              <th>Time</th><th>Dir</th><th>Price</th><th>Call return</th>
+              <th>ROI (at scan)</th><th>Excess (at scan)</th><th>Strategy</th><th>RL</th>
+            </tr>
+          </thead>
+          <tbody id="past-signals-tbody"></tbody>
+        </table>
+      </div>
+      <div class="feed-empty" id="past-signals-empty" hidden>
+        No past signals recorded for this symbol yet — they'll appear here once the
+        scanner flags it during a scan.
+      </div>
+    </div>
+
+    <div class="company-info" id="company-info" hidden>
+      <h3 class="panel-subtitle">Company</h3>
+      <div class="company-badges" id="company-badges"></div>
+      <div class="company-facts" id="company-facts"></div>
+      <p class="company-summary" id="company-summary"></p>
+      <button class="company-summary-toggle" id="company-summary-toggle" hidden>Show more</button>
+    </div>
+
+    <div class="news-section" id="news-section" hidden>
+      <h3 class="panel-subtitle">Latest News</h3>
+      <div class="news-list" id="news-list"></div>
+      <div class="feed-empty" id="news-empty" hidden>No recent news found for this symbol.</div>
+    </div>
+  </section>
+
+  <!-- ── Distribution mini-charts ─────────────────────────────────── -->
+  <section class="panel dist-panel">
+    <h2 class="panel-title">Signal Distribution</h2>
+    <div class="dist-grid">
+      <canvas id="donut-canvas" width="220" height="220"></canvas>
+      <canvas id="hist-canvas" width="420" height="220"></canvas>
+    </div>
+  </section>
+
+  <!-- ── History table ────────────────────────────────────────────── -->
+  <section class="panel history-panel">
+    <div class="panel-head">
+      <h2 class="panel-title">Signal History</h2>
+      <button id="export-btn" class="btn btn-ghost">⬇ Export CSV</button>
+    </div>
+    <div class="history-table-wrap">
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>Bar</th><th>Symbol</th><th>Dir</th><th>Price</th>
+            <th>ROI</th><th>B&amp;H</th><th>Excess</th><th>Win%</th><th>Trades</th><th>Strategy</th><th>Horizon</th><th>Confidence</th>
+          </tr>
+        </thead>
+        <tbody id="history-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  ROI is out-of-sample; Excess is ROI minus buy-and-hold over the same window. A strategy that can't beat Excess&nbsp;&gt;&nbsp;0 lost to doing nothing.
+</footer>
+
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="/static/js/api.js"></script>
+<script src="/static/js/charts.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext (plain http) traffic is allowed on purpose: most users will run the
+  scanner server on their own PC/LAN (bound to all interfaces, port 8000)
+  and connect to it as http://192.168.x.x:8000 with no TLS certificate available.
+  If you deploy the server behind HTTPS, that is naturally preferred and this
+  setting has no downside for it — cleartext is only an *allowance*, not a
+  requirement.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
